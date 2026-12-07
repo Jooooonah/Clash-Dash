@@ -14,6 +14,7 @@
 		9D38295E2D114F52002FF881 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D38295D2D114F52002FF881 /* SwiftUI.framework */; };
 		9D38296D2D114F54002FF881 /* WidgetExtensionExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9D3829592D114F52002FF881 /* WidgetExtensionExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		9DE03BBC2E4C21D10043FC6B /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 9DE03BBB2E4C21D10043FC6B /* Yams */; };
+		B11CF0072F10000100D4BF43 /* AppEntitlements in Frameworks */ = {isa = PBXBuildFile; productRef = B11CF0062F10000100D4BF43 /* AppEntitlements */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -183,6 +184,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9DE03BBC2E4C21D10043FC6B /* Yams in Frameworks */,
+				B11CF0072F10000100D4BF43 /* AppEntitlements in Frameworks */,
 				9D06EE982D65D6E700BEFD43 /* Shared.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -307,6 +309,7 @@
 			name = "Clash Dash";
 			packageProductDependencies = (
 				9DE03BBB2E4C21D10043FC6B /* Yams */,
+				B11CF0062F10000100D4BF43 /* AppEntitlements */,
 			);
 			productName = "Clash Dash";
 			productReference = 9D3823E02D0816F7002FF881 /* Clash Dash.app */;
@@ -421,6 +424,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				9DE03BBA2E4C21D10043FC6B /* XCRemoteSwiftPackageReference "Yams" */,
+				B11CF0052F10000100D4BF43 /* XCRemoteSwiftPackageReference "app-entitlements" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 9D3823E12D0816F7002FF881 /* Products */;
@@ -1014,6 +1018,14 @@
 				minimumVersion = 6.1.0;
 			};
 		};
+		B11CF0052F10000100D4BF43 /* XCRemoteSwiftPackageReference "app-entitlements" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/wiedem/app-entitlements.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 2.0.3;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1021,6 +1033,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 9DE03BBA2E4C21D10043FC6B /* XCRemoteSwiftPackageReference "Yams" */;
 			productName = Yams;
+		};
+		B11CF0062F10000100D4BF43 /* AppEntitlements */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B11CF0052F10000100D4BF43 /* XCRemoteSwiftPackageReference "app-entitlements" */;
+			productName = AppEntitlements;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

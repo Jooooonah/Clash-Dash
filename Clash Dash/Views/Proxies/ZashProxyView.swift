@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct ZashProxyView: View {
-    let server: ClashServer
-    @StateObject private var viewModel: ProxyViewModel
+    let groups: [ProxyGroup]
+    @ObservedObject var viewModel: ProxyViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedGroup: ProxyGroup?
@@ -10,7 +10,6 @@ struct ZashProxyView: View {
     @State private var showURLTestAlert = false
     @State private var cachedColumns: [GridItem] = []
     @State private var lastWidth: CGFloat = 0
-    @State private var isLoaded = false
     
     // 添加内存缓存优化
     @State private var cachedGridColumnWidth: CGFloat = 0
@@ -22,12 +21,6 @@ struct ZashProxyView: View {
     @State private var showingSheet = false
     @State private var cardSize: (width: CGFloat, height: CGFloat) = (width: 160, height: 90)
     @State private var rotation: Double = 0
-    
-    init(server: ClashServer) {
-        self.server = server
-        self._viewModel = StateObject(wrappedValue: ProxyViewModel(server: server))
-        
-    }
     
     var body: some View {
         
@@ -66,12 +59,7 @@ struct ZashProxyView: View {
             .id("scroll-view")
         }
         .refreshable {
-            
-            await refreshData()
-        }
-        .task {
-            
-            await loadData()
+            await viewModel.fetchProxies()
         }
         .sheet(item: $selectedGroup) { group in
             NavigationStack {
@@ -90,8 +78,6 @@ struct ZashProxyView: View {
         } message: {
             Text("该分组不支持手动切换节点，可在全局设置中启用手动切换")
         }
-        // 使用稳定的ID，避免不必要的重新渲染
-        .id("proxy-view-\(server.name)")
     }
     
     // 代理组网格视图
@@ -102,7 +88,7 @@ struct ZashProxyView: View {
         
         // 使用ID参数提高重用效率
         LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(viewModel.getSortedGroups(), id: \.self) { group in
+            ForEach(groups, id: \.name) { group in
                 // 判断当前组是否被选中
                 let isSelected = selectedGroup?.name == group.name
                 
@@ -195,22 +181,6 @@ struct ZashProxyView: View {
         }
         
         return newColumns
-    }
-    
-    // 加载数据
-    private func loadData() async {
-        
-        // 重置加载状态但不影响视图显示
-        isLoaded = true
-        
-        // 获取代理数据
-        await viewModel.fetchProxies()
-    }
-    
-    // 刷新数据
-    private func refreshData() async {
-        
-        await viewModel.fetchProxies()
     }
     
     // 缓存生成的网格列
@@ -2407,6 +2377,11 @@ struct SelectedNodeHeader: View {
     }
 }
 
+@available(iOS 17.0, *)
 #Preview {
-    ZashProxyView(server: ClashServer(name: "测试服务器", url: "192.168.1.1", port: "9090", secret: "123456"))
+    @Previewable @StateObject var viewModel = ProxyViewModel(
+        server: ClashServer(name: "测试服务器", url: "192.168.1.1", port: "9090", secret: "123456")
+    )
+    ZashProxyView(groups: viewModel.getSortedGroups(), viewModel: viewModel)
+        .task { await viewModel.fetchProxies() }
 } 

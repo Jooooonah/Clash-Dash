@@ -1,12 +1,24 @@
-import Foundation
+import AppEntitlements
 import CloudKit
+import Foundation
 import OSLog
 
 private let logger = LogManager.shared
 
 class CloudKitManager: ObservableObject {
     static let shared = CloudKitManager()
-    private let container = CKContainer.default()
+    private static let containerIdentifier = "iCloud.ym.si.clashdash"
+
+    // 缺少签名权限时，创建 CKContainer 可能直接终止进程。
+    static let supportsCloudSync: Bool = {
+        guard let services = try? AppEntitlements.getArray(for: "com.apple.developer.icloud-services", elementType: String.self),
+              let containers = try? AppEntitlements.getArray(for: "com.apple.developer.icloud-container-identifiers", elementType: String.self) else {
+            return false
+        }
+        return services.contains("CloudKit") && containers.contains(containerIdentifier)
+    }()
+
+    private static let container: CKContainer? = supportsCloudSync ? CKContainer(identifier: containerIdentifier) : nil
     private let defaults = UserDefaults.standard
     private let recordType = "AppData"
     
@@ -79,40 +91,42 @@ class CloudKitManager: ObservableObject {
         syncGlobalSettings = defaults.bool(forKey: "syncGlobalSettings")
         syncServers = defaults.bool(forKey: "syncServers")
         syncAppearance = defaults.bool(forKey: "syncAppearance")
-        Task {
-            await checkICloudStatus()
-        }
     }
-    
-    private func checkICloudStatus() async {
+
+    @MainActor
+    func checkICloudStatus() async {
+        guard let container = Self.container else {
+            iCloudStatus = "当前安装签名不支持 iCloud 同步"
+            return
+        }
+
         do {
             let status = try await container.accountStatus()
-            await MainActor.run {
-                switch status {
-                case .available:
-                    iCloudStatus = "可用"
-                    logger.info("iCloud 状态: 可用")
-                case .noAccount:
-                    iCloudStatus = "未登录 iCloud 账号"
-                    logger.warning("iCloud 状态: 未登录")
-                case .restricted:
-                    iCloudStatus = "iCloud 访问受限"
-                    logger.warning("iCloud 状态: 受限")
-                case .couldNotDetermine:
-                    iCloudStatus = "无法确定 iCloud 状态"
-                    logger.warning("iCloud 状态: 未知")
-                case .temporarilyUnavailable:
-                    iCloudStatus = "暂时不可用"
-                    logger.warning("iCloud 状态: 暂时不可用")
-                @unknown default:
-                    iCloudStatus = "未知状态"
-                    logger.warning("iCloud 状态: 未知默认值")
-                }
+            guard !Task.isCancelled else { return }
+
+            switch status {
+            case .available:
+                iCloudStatus = "可用"
+                logger.info("iCloud 状态: 可用")
+            case .noAccount:
+                iCloudStatus = "未登录 iCloud 账号"
+                logger.warning("iCloud 状态: 未登录")
+            case .restricted:
+                iCloudStatus = "iCloud 访问受限"
+                logger.warning("iCloud 状态: 受限")
+            case .couldNotDetermine:
+                iCloudStatus = "无法确定 iCloud 状态"
+                logger.warning("iCloud 状态: 未知")
+            case .temporarilyUnavailable:
+                iCloudStatus = "暂时不可用"
+                logger.warning("iCloud 状态: 暂时不可用")
+            @unknown default:
+                iCloudStatus = "未知状态"
+                logger.warning("iCloud 状态: 未知默认值")
             }
         } catch {
-            await MainActor.run {
-                iCloudStatus = "检查失败: \(error.localizedDescription)"
-            }
+            guard !Task.isCancelled else { return }
+            iCloudStatus = "检查失败: \(error.localizedDescription)"
             logger.error("检查 iCloud 状态失败: \(error.localizedDescription)")
         }
     }
@@ -334,7 +348,7 @@ class CloudKitManager: ObservableObject {
     func syncToCloud() async throws {
         // 先检查 iCloud 状态
         await checkICloudStatus()
-        guard iCloudStatus == "可用" else {
+        guard let container = Self.container, iCloudStatus == "可用" else {
             logger.error("iCloud 不可用，无法同步")
             throw NSError(domain: "CloudKitManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "iCloud 不可用：\(iCloudStatus)"])
         }
@@ -402,7 +416,7 @@ class CloudKitManager: ObservableObject {
     func syncFromCloud() async throws {
         // 先检查 iCloud 状态
         await checkICloudStatus()
-        guard iCloudStatus == "可用" else {
+        guard let container = Self.container, iCloudStatus == "可用" else {
             logger.error("iCloud 不可用，无法同步")
             throw NSError(domain: "CloudKitManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "iCloud 不可用：\(iCloudStatus)"])
         }

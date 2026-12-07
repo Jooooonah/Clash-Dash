@@ -1,7 +1,6 @@
 import SwiftUI
 import CoreHaptics
 import CoreLocation
-import CloudKit
 
 struct DualSlider: View {
     @Binding var lowValue: Double
@@ -259,13 +258,18 @@ struct GlobalSettingsView: View {
             }
             
             Section {
-                SettingToggleRow(
-                    title: "启用 iCloud 同步",
-                    subtitle: "同步服务器配置、全局设置和外观设置到 iCloud",
-                    isOn: $enableCloudSync
-                )
-                
-                if enableCloudSync {
+                if CloudKitManager.supportsCloudSync {
+                    SettingToggleRow(
+                        title: "启用 iCloud 同步",
+                        subtitle: "同步服务器配置、全局设置和外观设置到 iCloud",
+                        isOn: $enableCloudSync
+                    )
+                } else {
+                    Text("当前安装签名不支持 iCloud 同步")
+                        .foregroundStyle(.secondary)
+                }
+
+                if CloudKitManager.supportsCloudSync && enableCloudSync {
                     HStack {
                         Text("iCloud 状态")
                         Spacer()
@@ -343,7 +347,7 @@ struct GlobalSettingsView: View {
             } header: {
                 SectionHeader(title: "iCloud 同步", systemImage: "icloud")
             } footer: {
-                if enableCloudSync {
+                if CloudKitManager.supportsCloudSync && enableCloudSync {
                     Text("上次同步时间：\(cloudKitManager.lastSyncTime?.formatted() ?? "从未同步")")
                 }
             }
@@ -366,6 +370,10 @@ struct GlobalSettingsView: View {
             Button("确定", role: .cancel) { }
         } message: {
             Text(syncErrorMessage)
+        }
+        .task(id: enableCloudSync) {
+            guard CloudKitManager.supportsCloudSync, enableCloudSync else { return }
+            await cloudKitManager.checkICloudStatus()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("SettingsUpdated"))) { _ in
             // 强制视图刷新

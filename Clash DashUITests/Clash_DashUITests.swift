@@ -32,6 +32,19 @@ final class Clash_DashUITests: XCTestCase {
     }
 
     @MainActor
+    func testGlobalSettingsOpensWithCloudSyncPreviouslyEnabled() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-enableCloudSync", "YES"]
+        app.launch()
+
+        let globalSettingsLink = app.staticTexts["全局配置"].firstMatch
+        XCTAssertTrue(globalSettingsLink.waitForExistence(timeout: 5))
+        globalSettingsLink.tap()
+
+        XCTAssertTrue(app.staticTexts["自动断开旧连接"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         if #available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *) {
             // This measures how long it takes to launch your application.

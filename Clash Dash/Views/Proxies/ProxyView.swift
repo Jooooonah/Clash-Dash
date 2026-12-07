@@ -198,24 +198,41 @@ struct CachedAsyncImage: View {
 
 
 struct ProxyView: View {
-    let server: ClashServer
     @StateObject private var viewModel: ProxyViewModel
-    @State private var selectedGroupId: String?
+    @State private var selectedCategory: ProxyGroupCategory = .nodes
     @State private var isRefreshing = false
-    @State private var showProviderSheet = false
-    @Namespace private var animation
     @AppStorage("proxyViewStyle") private var proxyViewStyle = ProxyViewStyle.detailed
     @AppStorage("hideProxyProviders") private var hideProxyProviders = false
     
-    // 添加触觉反馈生成器
-    
-    
     init(server: ClashServer) {
-        self.server = server
         self._viewModel = StateObject(wrappedValue: ProxyViewModel(server: server))
     }
     
     var body: some View {
+        let groupsByCategory = viewModel.getGroupsByCategory()
+        let visibleGroups = groupsByCategory[selectedCategory] ?? groupsByCategory.values.first ?? []
+
+        VStack(spacing: 0) {
+            if groupsByCategory.count > 1 {
+                Picker("代理分组", selection: $selectedCategory) {
+                    Text("节点组").tag(ProxyGroupCategory.nodes)
+                    Text("规则组").tag(ProxyGroupCategory.rules)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.top, 8)
+            }
+
+            proxyContent(groups: visibleGroups)
+                .id(selectedCategory)
+        }
+        .background(Color(.systemGroupedBackground))
+        .task {
+            await viewModel.fetchProxies()
+        }
+    }
+
+    private func proxyContent(groups: [ProxyGroup]) -> some View {
         Group {
             switch proxyViewStyle {
             case .detailed:
@@ -225,7 +242,7 @@ struct ProxyView: View {
                             LoadingView()
                         } else {
                             VStack(spacing: 20) {
-                                ProxyGroupsOverview(groups: viewModel.getSortedGroups(), viewModel: viewModel)
+                                ProxyGroupsOverview(groups: groups, viewModel: viewModel)
                                     .drawingGroup(opaque: false)
                                 
                                 if !hideProxyProviders {
@@ -255,7 +272,7 @@ struct ProxyView: View {
             case .compact:
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(viewModel.getSortedGroups(), id: \.name) { group in
+                        ForEach(groups, id: \.name) { group in
                             CompactGroupCard(group: group, viewModel: viewModel)
                         }
                         .padding(.horizontal)
@@ -292,13 +309,10 @@ struct ProxyView: View {
                     await refreshData()
                 }
             case .multiColumn:
-                MultiColumnProxyView(server: server)
+                MultiColumnProxyView(groups: groups, viewModel: viewModel)
             case .zash:
-                ZashProxyView(server: server)
+                ZashProxyView(groups: groups, viewModel: viewModel)
             }
-        }
-        .task {
-            await viewModel.fetchProxies()
         }
     }
     

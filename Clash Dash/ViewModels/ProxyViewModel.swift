@@ -202,6 +202,20 @@ struct ProxyGroup: Identifiable, Hashable {
     }
 }
 
+enum ProxyGroupCategory: Hashable {
+    case nodes
+    case rules
+
+    static func classify(
+        _ groups: [ProxyGroup],
+        isProxyGroup: (String) -> Bool
+    ) -> [Self: [ProxyGroup]] {
+        Dictionary(grouping: groups) { group in
+            group.all.isEmpty || group.all.contains(where: isProxyGroup) ? .rules : .nodes
+        }
+    }
+}
+
 // 更新数据模型
 struct ProxyProvider: Codable {
     let name: String
@@ -300,7 +314,6 @@ class ProxyViewModel: ObservableObject {
     
     private let server: ClashServer
     private var currentTask: Task<Void, Never>?
-    private let settingsViewModel = SettingsViewModel()
     
     // 从 UserDefaults 读取设置
     private var testUrl: String {
@@ -316,10 +329,6 @@ class ProxyViewModel: ObservableObject {
     
     init(server: ClashServer) {
         self.server = server
-        Task {
-            await fetchProxies()
-            settingsViewModel.fetchConfig(server: server)
-        }
     }
     
     private func makeRequest(path: String) -> URLRequest? {
@@ -1490,6 +1499,14 @@ class ProxyViewModel: ObservableObject {
         }
     }
     
+    func getGroupsByCategory() -> [ProxyGroupCategory: [ProxyGroup]] {
+        let groupNames = Set(groups.map(\.name))
+        return ProxyGroupCategory.classify(getSortedGroups()) { name in
+            // 隐藏的组仍是子组，Clash 的完整响应保留了它们。
+            groupNames.contains(name) || allProxyDetails[name]?.all != nil
+        }
+    }
+
     // 修改 getSortedGroups 方法，只保留 GLOBAL 组排序逻辑
     func getSortedGroups() -> [ProxyGroup] {
         // 对于 Surge 控制器，根据代理模式决定显示内容

@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct MultiColumnProxyView: View {
-    let server: ClashServer
-    @StateObject private var viewModel: ProxyViewModel
+    let groups: [ProxyGroup]
+    @ObservedObject var viewModel: ProxyViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedGroup: ProxyGroup?
@@ -22,11 +22,6 @@ struct MultiColumnProxyView: View {
         }
     }
     
-    init(server: ClashServer) {
-        self.server = server
-        self._viewModel = StateObject(wrappedValue: ProxyViewModel(server: server))
-    }
-    
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
@@ -37,7 +32,7 @@ struct MultiColumnProxyView: View {
                         // 代理组网格
                         let columns = makeColumns(availableWidth: geometry.size.width)
                         LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(viewModel.getSortedGroups(), id: \.name) { group in
+                            ForEach(groups, id: \.name) { group in
                                 MultiColumnGroupCard(group: group, viewModel: viewModel, containerWidth: geometry.size.width)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -82,9 +77,6 @@ struct MultiColumnProxyView: View {
         }
         .background(Color(.systemGroupedBackground))
         .refreshable {
-            await viewModel.fetchProxies()
-        }
-        .task {
             await viewModel.fetchProxies()
         }
         .sheet(item: $selectedGroup) { group in
@@ -813,6 +805,11 @@ private struct ProviderCardBackground: View {
     }
 }
 
+@available(iOS 17.0, *)
 #Preview {
-    MultiColumnProxyView(server: ClashServer(name: "测试服务器", url: "192.168.1.1", port: "9090", secret: "123456"))
+    @Previewable @StateObject var viewModel = ProxyViewModel(
+        server: ClashServer(name: "测试服务器", url: "192.168.1.1", port: "9090", secret: "123456")
+    )
+    MultiColumnProxyView(groups: viewModel.getSortedGroups(), viewModel: viewModel)
+        .task { await viewModel.fetchProxies() }
 } 
