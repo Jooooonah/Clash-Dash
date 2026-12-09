@@ -210,7 +210,9 @@ struct ProxyView: View {
     
     var body: some View {
         let groupsByCategory = viewModel.getGroupsByCategory()
-        let visibleGroups = groupsByCategory[selectedCategory] ?? groupsByCategory.values.first ?? []
+        let activeCategory = groupsByCategory[selectedCategory] == nil
+            ? groupsByCategory.keys.first ?? selectedCategory
+            : selectedCategory
 
         VStack(spacing: 0) {
             if groupsByCategory.count > 1 {
@@ -223,8 +225,8 @@ struct ProxyView: View {
                 .padding(.top, 8)
             }
 
-            proxyContent(groups: visibleGroups)
-                .id(selectedCategory)
+            proxyContent(groups: groupsByCategory[activeCategory] ?? [])
+                .id(activeCategory)
         }
         .background(Color(.systemGroupedBackground))
         .task {

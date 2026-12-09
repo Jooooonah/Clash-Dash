@@ -210,9 +210,37 @@ enum ProxyGroupCategory: Hashable {
         _ groups: [ProxyGroup],
         isProxyGroup: (String) -> Bool
     ) -> [Self: [ProxyGroup]] {
-        Dictionary(grouping: groups) { group in
-            group.all.isEmpty || group.all.contains(where: isProxyGroup) ? .rules : .nodes
+        var manualGroups: [ProxyGroup] = []
+        var groupsByCategory: [Self: [ProxyGroup]] = [:]
+
+        for group in groups {
+            if isManualSelection(group) {
+                manualGroups.append(group)
+            } else {
+                let category: Self = group.all.isEmpty || group.all.contains(where: isProxyGroup) ? .rules : .nodes
+                groupsByCategory[category, default: []].append(group)
+            }
         }
+
+        if !manualGroups.isEmpty {
+            groupsByCategory[.nodes] = manualGroups + (groupsByCategory[.nodes] ?? [])
+        }
+        return groupsByCategory
+    }
+
+    private static func isManualSelection(_ group: ProxyGroup) -> Bool {
+        // 分流规则组也常用 Selector，通过组名识别专门用于手动选节点的组。
+        guard ["select", "selector", "surgepolicygroup"].contains(group.type.lowercased()) else {
+            return false
+        }
+
+        if ["手动选择", "手动切换", "手动选节点", "节点选择"].contains(where: group.name.contains) {
+            return true
+        }
+
+        return group.name.lowercased()
+            .split { !$0.isLetter && !$0.isNumber }
+            .contains("manual")
     }
 }
 
