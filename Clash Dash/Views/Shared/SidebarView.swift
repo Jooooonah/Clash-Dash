@@ -22,6 +22,7 @@ struct SidebarView: View {
     @State private var forceRefresh: Bool = false
     @AppStorage("hideDisconnectedServers") private var hideDisconnectedServers = false
     @AppStorage("enableWiFiBinding") private var enableWiFiBinding = false
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var bindingManager: WiFiBindingManager
     
     // 状态管理
@@ -311,9 +312,6 @@ struct SidebarView: View {
         }
         .onAppear {
             updateWiFiStatus()
-            Task {
-                await viewModel.checkAllServersStatus()
-            }
             
             // 设置默认选择
             if selectedSidebarItem == nil {
@@ -323,6 +321,11 @@ struct SidebarView: View {
                 } else {
                     selectedSidebarItem = .globalSettings
                 }
+            }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await viewModel.monitorServerStatus()
             }
         }
         .onChange(of: enableWiFiBinding) { newValue in

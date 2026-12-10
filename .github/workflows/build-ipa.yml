@@ -33,6 +33,13 @@ jobs:
           cp -r build/App.xcarchive/Products/Applications/*.app Payload/
           zip -r Clash_Dash_unsigned.ipa Payload
 
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clash_Dash_unsigned
+          path: Clash_Dash_unsigned.ipa
+          if-no-files-found: error
+
       - name: Create Release
         uses: softprops/action-gh-release@v1
         if: startsWith(github.ref, 'refs/tags/')

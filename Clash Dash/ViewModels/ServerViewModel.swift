@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Network
 import NetworkExtension
 
 // 添加 LogManager
@@ -106,6 +107,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
     
     private static let saveKey = "SavedClashServers"
     private var activeSessions: [URLSession] = []  // 保持 URLSession 的引用
+    private var statusCheckIDs: [UUID: UUID] = [:]
     
     init(bindingManager: WiFiBindingManager? = nil) {
         self.hideDisconnectedServers = UserDefaults.standard.bool(forKey: "hideDisconnectedServers")
@@ -332,14 +334,43 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
         }
     }
     
-    @MainActor
-    func checkAllServersStatus() async {
-        var summaries: [ServerCheckSummary] = []
-        for server in servers {
-            let summary = await checkServerStatusAndSummarize(server)
-            summaries.append(summary)
+    func monitorServerStatus() async {
+        let monitor = NWPathMonitor()
+        let networkChanges = AsyncStream<Void>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            monitor.pathUpdateHandler = { _ in continuation.yield(()) }
+            continuation.onTermination = { _ in monitor.cancel() }
+            monitor.start(queue: DispatchQueue(label: "ClashDash.ServerStatus"))
         }
-        if !summaries.isEmpty {
+        defer { monitor.cancel() }
+
+        var refresh: Task<Void, Never>?
+        for await _ in networkChanges {
+            guard !Task.isCancelled else { break }
+            refresh?.cancel()
+            statusCheckIDs.removeAll()
+            for index in servers.indices where servers[index].status == .ok {
+                servers[index].status = .unknown
+            }
+            refresh = Task { await checkAllServersStatus() }
+        }
+        refresh?.cancel()
+        await refresh?.value
+    }
+
+    func checkAllServersStatus() async {
+        let currentServers = servers
+        let summaries = await withTaskGroup(of: (Int, ServerCheckSummary?).self) { group in
+            for (index, server) in currentServers.enumerated() {
+                group.addTask { (index, await self.checkServerStatusAndSummarize(server)) }
+            }
+
+            var results = [ServerCheckSummary?](repeating: nil, count: currentServers.count)
+            for await (index, summary) in group {
+                results[index] = summary
+            }
+            return results.compactMap { $0 }
+        }
+        if !Task.isCancelled, !summaries.isEmpty {
             let blocks = summaries.map { s -> String in
                 let status = s.success ? "成功" : "失败"
                 let typeLine = s.typeText.isEmpty ? "未知" : s.typeText
@@ -351,7 +382,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
     
     @MainActor
     func refreshServerStatus(for server: ClashServer) async throws {
-        let s = await checkServerStatusAndSummarize(server)
+        guard let s = await checkServerStatusAndSummarize(server) else { return }
         let status = s.success ? "成功" : "失败"
         let typeLine = s.typeText.isEmpty ? "未知" : s.typeText
         let block = "\(s.name)（\(status)）\n- 类型：\(typeLine)\n- 地址：\(s.address)\n- 响应代码：\(s.codeText) - \(s.detailText)\n- 耗时：\(String(format: "%.2f", s.durationSeconds))s"
@@ -359,7 +390,9 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
     }
     
     @MainActor
-    private func checkServerStatusAndSummarize(_ server: ClashServer) async -> ServerCheckSummary {
+    private func checkServerStatusAndSummarize(_ server: ClashServer) async -> ServerCheckSummary? {
+        guard !Task.isCancelled else { return nil }
+
         let address: String = {
             switch server.source {
             case .clashController:
@@ -373,7 +406,8 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
             }
         }()
         let startTime = Date()
-        let timeout = UserDefaults.standard.double(forKey: "serverStatusTimeout")
+        let configuredTimeout = defaults.double(forKey: "serverStatusTimeout")
+        let timeout = configuredTimeout.isFinite && configuredTimeout > 0 ? configuredTimeout : 2
 
         // 根据服务器类型选择不同的检查端点
         let checkPath: String
@@ -386,26 +420,38 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
             checkPath = "/v1/environment" // Surge 使用 /v1/environment
         }
 
-        guard var request = makeRequest(for: server, path: checkPath) else {
+        let originalRequest = makeRequest(for: server, path: checkPath)
+        guard let currentServer = servers.first(where: { $0.id == server.id }),
+              currentServer.source == server.source,
+              makeRequest(for: currentServer, path: checkPath) == originalRequest else { return nil }
+
+        let checkID = UUID()
+        statusCheckIDs[server.id] = checkID
+        defer {
+            if statusCheckIDs[server.id] == checkID {
+                statusCheckIDs.removeValue(forKey: server.id)
+            }
+        }
+
+        func currentServerIndex() -> Int? {
+            guard !Task.isCancelled, statusCheckIDs[server.id] == checkID,
+                  let index = servers.firstIndex(where: { $0.id == server.id }),
+                  servers[index].source == server.source,
+                  makeRequest(for: servers[index], path: checkPath) == originalRequest else { return nil }
+            return index
+        }
+
+        guard var request = originalRequest else {
             updateServerStatus(server, status: .error, message: "无效的请求")
             return ServerCheckSummary(name: server.displayName, address: address, success: false, typeText: "", codeText: "N/A", detailText: "无效的请求", durationSeconds: 0)
         }
         request.timeoutInterval = timeout
-        
+        let session = URLSessionManager.shared.makeCustomSession(timeoutInterval: timeout)
+        defer { session.finishTasksAndInvalidate() }
+
         do {
-            let session = makeURLSession(for: server)
-            let (data, response) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
-                let task = session.dataTask(with: request) { data, response, error in
-                    if let error = error {
-                        continuation.resume(throwing: error)
-                    } else if let data = data, let response = response {
-                        continuation.resume(returning: (data, response))
-                    } else {
-                        continuation.resume(throwing: URLError(.unknown))
-                    }
-                }
-                task.resume()
-            }
+            let (data, response) = try await session.data(for: request)
+            guard let index = currentServerIndex() else { return nil }
             let duration = Date().timeIntervalSince(startTime)
             guard let httpResponse = response as? HTTPURLResponse else {
                 updateServerStatus(server, status: .error, message: "无效的响应")
@@ -421,7 +467,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
                     if let _ = String(data: data, encoding: .utf8),
                        let deviceDict = try? JSONDecoder().decode([String: String].self, from: data),
                        let deviceName = deviceDict["deviceName"] {
-                        var updatedServer = server
+                        var updatedServer = servers[index]
                         updatedServer.status = .ok
                         updatedServer.errorMessage = nil
 
@@ -450,7 +496,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
                     // Clash/OpenWRT 返回版本信息
                     do {
                         let versionResponse = try JSONDecoder().decode(VersionResponse.self, from: data)
-                        var updatedServer = server
+                        var updatedServer = servers[index]
                         updatedServer.status = .ok
                         updatedServer.version = versionResponse.version
                         updatedServer.serverType = determineServerType(from: versionResponse)
@@ -468,7 +514,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
                         return ServerCheckSummary(name: server.displayName, address: address, success: true, typeText: typeText, codeText: "\(code)", detailText: "OK(v\(versionResponse.version), \(typeText))", durationSeconds: duration)
                     } catch {
                         if let versionDict = try? JSONDecoder().decode([String: String].self, from: data), let version = versionDict["version"] {
-                            var updatedServer = server
+                            var updatedServer = servers[index]
                             updatedServer.status = .ok
                             updatedServer.version = version
                             updatedServer.errorMessage = nil
@@ -494,6 +540,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
                 return ServerCheckSummary(name: server.displayName, address: address, success: false, typeText: "", codeText: "\(code)", detailText: "未知响应", durationSeconds: duration)
             }
         } catch let urlError as URLError {
+            guard currentServerIndex() != nil else { return nil }
             let duration = Date().timeIntervalSince(startTime)
             switch urlError.code {
             case .timedOut:
@@ -519,6 +566,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
                 return ServerCheckSummary(name: server.displayName, address: address, success: false, typeText: "", codeText: "\(urlError.code.rawValue)", detailText: "网络错误", durationSeconds: duration)
             }
         } catch {
+            guard currentServerIndex() != nil else { return nil }
             let duration = Date().timeIntervalSince(startTime)
             updateServerStatus(server, status: .error, message: "未知错误")
             return ServerCheckSummary(name: server.displayName, address: address, success: false, typeText: "", codeText: "N/A", detailText: "未知错误", durationSeconds: duration)
@@ -527,7 +575,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
     
     private func updateServerStatus(_ server: ClashServer, status: ServerStatus, message: String? = nil) {
         if let index = servers.firstIndex(where: { $0.id == server.id }) {
-            var updatedServer = server
+            var updatedServer = servers[index]
             updatedServer.status = status
             updatedServer.errorMessage = message
             servers[index] = updatedServer
@@ -590,11 +638,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
         }
         Task { [weak self] in
             guard let self = self else { return }
-            let s = await self.checkServerStatusAndSummarize(server)
-            let status = s.success ? "成功" : "失败"
-            let typeLine = s.typeText.isEmpty ? "未知" : s.typeText
-            let block = "\(s.name)（\(status)）\n- 类型：\(typeLine)\n- 地址：\(s.address)\n- 响应代码：\(s.codeText) - \(s.detailText)\n- 耗时：\(String(format: "%.2f", s.durationSeconds))s"
-            self.logger.info("控制器检查结果:\n\n\(block)")
+            try? await self.refreshServerStatus(for: server)
         }
     }
     
@@ -638,7 +682,7 @@ class ServerViewModel: NSObject, ObservableObject, URLSessionDelegate, URLSessio
     // 添加一个辅助方法来判断服务器是否应该被隐藏
     func isServerHidden(_ server: ClashServer, currentWiFiSSID: String = "") -> Bool {
         // 检查是否因为离线状态而隐藏
-        if hideDisconnectedServers && server.status != .ok {
+        if hideDisconnectedServers && (server.status == .error || server.status == .unauthorized) {
             return true
         }
         

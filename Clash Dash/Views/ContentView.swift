@@ -534,44 +534,20 @@ struct ContentView: View {
             }
             
             // 检查是否有快速启动的服务器
-            _ = viewModel.servers.contains(where: { $0.isQuickLaunch })
-
             if let quickLaunchServer = viewModel.servers.first(where: { $0.isQuickLaunch }) {
                 selectedQuickLaunchServer = quickLaunchServer
                 showQuickLaunchDestination = true
-                print("⚡ 检测到快速启动服务器: \(quickLaunchServer.name)，跳过首页服务器状态检查")
-            } else {
-                // 首次打开时刷新服务器列表（仅在没有快速启动时）
-                print("🏠 首次打开App，当前在首页，执行服务器状态检查")
-                Task {
-                    await viewModel.checkAllServersStatus()
-                }
             }
             
             viewModel.setBingingManager(bindingManager)
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await viewModel.monitorServerStatus()
+            }
+        }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
-                // print("应用进入活动状态")
-                // 从后台返回前台时刷新服务器列表和 Wi‑Fi 状态
-                // 检查是否有快速启动服务器，如果有则跳过检查
-                let hasQuickLaunch = viewModel.servers.contains(where: { $0.isQuickLaunch })
-
-                if hasQuickLaunch {
-                    print("⚡ 检测到快速启动服务器，从后台返回前台时跳过服务器状态检查")
-                } else {
-                    // 只有在首页且没有快速启动服务器时才检查状态，避免在详情页面的 Tab 中重复检查
-                    print("📱 从后台返回前台，当前是否在首页: \(isOnHomeScreen)")
-                    if isOnHomeScreen {
-                        print("✅ 在首页，执行服务器状态检查")
-                        Task {
-                            await viewModel.checkAllServersStatus()
-                        }
-                    } else {
-                        print("❌ 不在首页，跳过服务器状态检查")
-                    }
-                }
-                
                 if enableWiFiBinding {
                     logger.debug("App 回到前台，重新检查本地网络与位置权限…")
                     ensureLocalNetworkPermission()
