@@ -221,8 +221,7 @@ struct ProxyView: View {
                     Text("规则组").tag(ProxyGroupCategory.rules)
                 }
                 .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.top, 8)
+                .padding()
             }
 
             proxyContent(groups: groupsByCategory[activeCategory] ?? [])
