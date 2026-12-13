@@ -213,13 +213,18 @@ struct AppearanceSettingsView: View {
             }
             
             Section {
-                Button(action: {
-                    showServerSelectionSheet = true
-                }) {
-                    SettingRow(
-                        title: "Widget 默认控制器",
-                        value: widgetDefaultServer.isEmpty ? "未设置" : widgetDefaultServer
-                    )
+                if SharedDataManager.shared != nil {
+                    Button(action: {
+                        showServerSelectionSheet = true
+                    }) {
+                        SettingRow(
+                            title: "Widget 默认控制器",
+                            value: widgetDefaultServer.isEmpty ? "未设置" : widgetDefaultServer
+                        )
+                    }
+                } else {
+                    Text("当前安装签名不支持与小组件共享数据")
+                        .foregroundStyle(.secondary)
                 }
             } header: {
                 SectionHeader(title: "Widget 设置", systemImage: "rectangle.on.rectangle")
@@ -251,8 +256,6 @@ struct ServerSelectionView: View {
     @Binding var selectedServer: String
     @Environment(\.dismiss) private var dismiss
     @StateObject private var serverViewModel = ServerViewModel()
-    private let sharedDataManager = SharedDataManager.shared
-    private let userDefaults = UserDefaults(suiteName: "group.ym.si.clashdash")
     
     var body: some View {
         NavigationStack {
@@ -265,18 +268,13 @@ struct ServerSelectionView: View {
                 } else {
                     ForEach(serverViewModel.servers) { server in
                         Button(action: {
+                            guard let sharedDataManager = SharedDataManager.shared else { return }
                             let serverAddress = "\(server.url):\(server.port)"
                             print("[AppearanceSettings] 选择服务器: \(serverAddress)")
                             print("[AppearanceSettings] 当前服务器名称: \(server.name)")
                             
                             selectedServer = serverAddress
                             
-                            // 保存 secret 和 SSL 设置
-                            userDefaults?.set(server.clashUseSSL, forKey: "\(serverAddress)_useSSL")
-                            userDefaults?.set(server.secret, forKey: "\(serverAddress)_secret")
-                            print("[AppearanceSettings] Secret 和 SSL 已保存")
-                            
-                            // 同时保存到 SharedDataManager
                             sharedDataManager.saveClashStatus(
                                 serverAddress: serverAddress,
                                 serverName: server.name,
@@ -288,9 +286,7 @@ struct ServerSelectionView: View {
                                 useSSL: server.clashUseSSL
                             )
                             
-                            // 保存到 widgetDefaultServer
-                            userDefaults?.set(serverAddress, forKey: "widgetDefaultServer")
-                            userDefaults?.synchronize()
+                            sharedDataManager.defaultServer = serverAddress
                             
                             dismiss()
                         }) {

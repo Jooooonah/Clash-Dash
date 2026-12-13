@@ -10,6 +10,13 @@ import Testing
 
 struct Clash_DashTests {
 
+    @Test @MainActor func cancelledPermissionCheckFinishesWithoutStartingBonjour() async {
+        let check = Task { await LocalNetworkAuthorization.requestAuthorization() }
+        check.cancel()
+        let granted = await check.value
+        #expect(!granted)
+    }
+
     @Test func proxyGroupsAreClassifiedByTheirMembers() {
         let groups = [
             ProxyGroup(name: "香港", type: "Selector", now: "HK-01", all: ["HK-01", "DIRECT"]),

@@ -3,12 +3,15 @@ import Shared
 
 class WidgetNetworkManager {
     static let shared = WidgetNetworkManager()
-    private let sharedDataManager = SharedDataManager.shared
     private let session = URLSession(configuration: .default)
     
     private init() {}
     
     func fetchStatus(for serverAddress: String, completion: @escaping (ClashStatus?) -> Void) {
+        guard let sharedDataManager = SharedDataManager.shared else {
+            completion(nil)
+            return
+        }
         print("[Widget] 检查服务器设置: \(serverAddress)")
         let cleanServerAddress = serverAddress.components(separatedBy: ":")[0]
         print("[Widget] 清理后的服务器地址: \(cleanServerAddress)")
@@ -32,7 +35,7 @@ class WidgetNetworkManager {
                 
                 // 获取服务器信息
                 print("[Widget] 开始获取保存的服务器信息: \(serverAddress)")
-                let savedStatus = self.sharedDataManager.getClashStatus(for: serverAddress)
+                let savedStatus = sharedDataManager.getClashStatus(for: serverAddress)
                 print("[Widget] 获取到的服务器信息:")
                 print("[Widget] - 保存的地址: \(savedStatus.serverAddress)")
                 print("[Widget] - 保存的名称: \(savedStatus.serverName ?? "nil")")

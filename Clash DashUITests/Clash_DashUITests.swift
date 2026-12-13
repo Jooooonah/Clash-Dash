@@ -23,12 +23,18 @@ final class Clash_DashUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testHomeAppearsOnLaunchAndRelaunch() {
         let app = XCUIApplication()
+        app.launchArguments += ["-enableWiFiBinding", "NO"]
         app.launch()
+        XCTAssertTrue(app.staticTexts["全局配置"].firstMatch.waitForExistence(timeout: 10))
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        app.terminate()
+        app.launch()
+        let appearance = app.staticTexts["外观设置"].firstMatch
+        XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+        appearance.tap()
+        XCTAssertTrue(app.navigationBars["外观"].waitForExistence(timeout: 5))
     }
 
     @MainActor

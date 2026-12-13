@@ -16,11 +16,16 @@ public class SharedDataManager {
         static let useSSL = "useSSL"
     }
     
-    private init() {
-        guard let userDefaults = UserDefaults(suiteName: appGroupId) else {
-            fatalError("无法访问 App Group")
-        }
+    private init?() {
+        // 重新签名后可能没有原 App Group 的访问权限。
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) != nil,
+              let userDefaults = UserDefaults(suiteName: appGroupId) else { return nil }
         self.userDefaults = userDefaults
+    }
+
+    public var defaultServer: String? {
+        get { userDefaults.string(forKey: "widgetDefaultServer") }
+        set { userDefaults.set(newValue, forKey: "widgetDefaultServer") }
     }
     
     public func saveClashStatus(

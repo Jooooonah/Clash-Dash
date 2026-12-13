@@ -155,18 +155,6 @@ struct ContentView: View {
         }
     }
 
-    // 权限校验与 Wi‑Fi SSID 更新
-    private func ensureLocalNetworkPermission() {
-        // logger.debug("开始检测本地网络权限…")
-        Task { @MainActor in
-            let granted = await LocalNetworkAuthorization().requestAuthorization()
-            logger.debug("本地网络权限状态: \(granted ? "已授权" : "被拒绝")")
-            if !granted {
-                showLocalNetworkDeniedAlert = true
-            }
-        }
-    }
-    
     private func locationAuthDescription(_ status: CLAuthorizationStatus) -> String {
         switch status {
         case .authorizedWhenInUse: return "使用期间已授权"
@@ -525,7 +513,6 @@ struct ContentView: View {
             // 获取当前 Wi-Fi SSID
             if enableWiFiBinding {
                 logger.debug("Wi‑Fi 绑定已启用，准备检查权限并获取 Wi‑Fi 信息…")
-                ensureLocalNetworkPermission()
                 updateWiFiSSIDWithChecks()
             } else {
                 logger.debug("Wi‑Fi 绑定功能未启用，跳过获取 Wi‑Fi 信息")
@@ -546,11 +533,16 @@ struct ContentView: View {
                 await viewModel.monitorServerStatus()
             }
         }
+        .task(id: enableWiFiBinding && scenePhase == .active) {
+            guard enableWiFiBinding, scenePhase == .active else { return }
+            let granted = await LocalNetworkAuthorization.requestAuthorization()
+            guard !Task.isCancelled else { return }
+            showLocalNetworkDeniedAlert = !granted
+        }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
                 if enableWiFiBinding {
                     logger.debug("App 回到前台，重新检查本地网络与位置权限…")
-                    ensureLocalNetworkPermission()
                     updateWiFiSSIDWithChecks()
                 } else {
                     // print("Wi-Fi 绑定功能未启用，跳过获取 Wi-Fi 信息")
@@ -571,7 +563,6 @@ struct ContentView: View {
             if newValue {
                 // 功能启用时获取 Wi‑Fi 信息
                 logger.debug("开启 Wi‑Fi 绑定，检查权限并获取 Wi‑Fi 信息…")
-                ensureLocalNetworkPermission()
                 updateWiFiSSIDWithChecks()
             } else {
                 print("Wi-Fi 绑定功能已禁用，清空 Wi-Fi 信息")

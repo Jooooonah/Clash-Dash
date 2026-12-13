@@ -10,11 +10,10 @@ struct SimpleEntry: TimelineEntry {
 
 struct Provider: TimelineProvider {
     private let networkManager = WidgetNetworkManager.shared
-    private let userDefaults = UserDefaults(suiteName: "group.ym.si.clashdash")
     
     func placeholder(in context: Context) -> SimpleEntry {
         print("[Widget] Creating placeholder entry")
-        let defaultServer = userDefaults?.string(forKey: "widgetDefaultServer") ?? ""
+        let defaultServer = SharedDataManager.shared?.defaultServer ?? ""
         let status = ClashStatus(
             serverAddress: defaultServer.isEmpty ? "未连接" : defaultServer,
             serverName: nil,
@@ -29,7 +28,7 @@ struct Provider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (SimpleEntry) -> ()) {
         print("[Widget] Getting snapshot")
-        let defaultServer = userDefaults?.string(forKey: "widgetDefaultServer") ?? ""
+        let defaultServer = SharedDataManager.shared?.defaultServer ?? ""
         print("[Widget] 默认服务器设置: \(defaultServer)")
         
         if !defaultServer.isEmpty {
@@ -79,7 +78,7 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> ()) {
         print("[Widget] Getting timeline")
         let currentDate = Date()
-        let defaultServer = userDefaults?.string(forKey: "widgetDefaultServer") ?? ""
+        let defaultServer = SharedDataManager.shared?.defaultServer ?? ""
         print("[Widget] 默认服务器设置: \(defaultServer)")
         
         if !defaultServer.isEmpty {
